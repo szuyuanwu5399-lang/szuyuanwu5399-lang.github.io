@@ -11,57 +11,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Polish KEYNOTE-975 news card and footer date
+      - name: Restore professor original 703 participant text in existing card
         run: |
           python3 - <<'PY'
           import pathlib, re, html
           p = pathlib.Path('index.html')
           s = p.read_text(encoding='utf-8', errors='ignore')
-          local = sorted(set(re.findall(r'href="([a-z0-9-]+\.html)', s)))
-          print('AUDIT local html links:', local, 'missing:', [x for x in local if not pathlib.Path(x).exists()])
-          i = s.find('data-lang')
-          print('AUDIT data-lang snippet:', repr(s[max(0,i-200):i+300]))
-          m = re.search(r'<(?:section|details)[^>]*id="keynote-975-news".*?</(?:section|details)>\s*', s, re.S)
-          assert m, 'KEYNOTE-975 block not found'
-          old = m.group(0)
-          img = re.search(r'<img[^>]*src="([^"]+)"[^>]*>', old)
-          src = img.group(1) if img else 'keynote975-card.jpg'
-          altm = re.search(r'alt="([^"]*)"', img.group(0)) if img else None
-          alt = altm.group(1) if altm else 'KEYNOTE-975 食道癌免疫治療試驗圖卡'
-          texts = [html.unescape(re.sub(r'<[^>]+>', '', x)).strip() for x in re.findall(r'<p[^>]*>(.*?)</p>', old, re.S)]
-          verdict = next((t for t in texts if t.startswith('結論')), '結論：KEYNOTE-975 第三期試驗未達主要終點，標準放化療仍是根基。')
-          summary = next((t for t in texts if '第三期隨機' in t and len(t) > 60), 'KEYNOTE-975 是第三期隨機雙盲試驗，收錄 606 位局部晚期食道癌患者，比較標準放化療加上 pembrolizumab 免疫治療，與標準放化療加上安慰劑。結果未達主要終點，免疫治療並未顯著改善無事件存活與整體存活。')
-          block = ('<details class="news-item" id="keynote-975-news" style="scroll-margin-top:90px" open>\n'
-            '<summary><span class="news-meta"><time datetime="2026-12-19">2026-12-19</time>'
-            '<span class="news-badge">第三期隨機試驗／陰性結果</span></span>'
-            '<h3>食道癌加上免疫治療，為什麼又失敗了？KEYNOTE-975 給我們的提醒</h3>'
-            '<span class="chev" aria-hidden="true"></span></summary>\n'
-            '<div class="news-body">'
-            f'<p class="news-verdict">{html.escape(verdict)}</p>\n'
-            f'<figure class="news-fig"><img src="{src}" alt="{html.escape(alt, quote=True)}" loading="lazy"></figure>\n'
-            f'<p>{html.escape(summary)}</p>\n'
-            '<p><a href="keynote-975.html">閱讀全文</a>　'
-            '<a href="https://clinicaltrials.gov/study/NCT04210115" target="_blank" rel="noopener">原始研究登錄：KEYNOTE-975，NCT04210115 ↗</a></p>'
-            '</div>\n</details>')
-          s = s[:m.start()] + s[m.end():]
-          news = s.find('新研究很有希望')
-          det = s.find('<details', news)
-          assert det > news
-          s = s[:det] + block + '\n' + s[det:]
-          for a, b in [('2026 年 12 月 13 日', '2026 年 12 月 19 日'), ('2026年12月13日', '2026年12月19日'), ('13 December 2026', '19 December 2026')]:
-              print('footer date replace', a, s.count(a))
-              s = s.replace(a, b)
-          header = s[s.find('<header'):s.find('</header>')]
-          assert 'keynote-975' not in header
+          k = pathlib.Path('keynote-975.html').read_text(encoding='utf-8', errors='ignore')
+          print('AUDIT index 606 count:', s.count('606'), '703 count:', s.count('703'))
+          print('AUDIT article 606 count:', k.count('606'), '703 count:', k.count('703'))
+          print('AUDIT article h2 sections:', re.findall(r'<h2[^>]*>(.*?)</h2>', k))
+          social = sorted(set(re.findall(r'href="(https?://(?:www\.)?(?:facebook|threads|instagram|youtube|x|twitter|line)[^"]*)"', s)))
+          print('AUDIT social links:', social)
+          paras = [html.unescape(re.sub(r'<[^>]+>', '', x)).strip() for x in re.findall(r'<p[^>]*>(.*?)</p>', k, re.S)]
+          orig = next(t for t in paras if '703 位' in t)
+          print('ORIGINAL paragraph:', orig)
+          m = re.search(r'<details[^>]*id="keynote-975-news".*?</details>', s, re.S)
+          assert m, 'card not found'
+          block = m.group(0)
+          block2, n = re.subn(r'<p>KEYNOTE-975 是第三期隨機雙盲試驗，收錄 606 位.*?</p>', '<p>' + html.escape(orig) + '</p>', block, flags=re.S)
+          print('replaced rewritten summary paragraphs:', n)
+          assert n == 1 or '703 位' in block
+          s = s[:m.start()] + block2 + s[m.end():]
+          assert '606 位' not in s
           assert s.count('id="keynote-975-news"') == 1
-          assert s.find('id="keynote-975-news"') > s.find('新研究很有希望')
           p.write_text(s, encoding='utf-8')
-          print('polished KEYNOTE-975 card and footer date')
+          print('restored original 703 participant paragraph in existing card only')
           PY
       - name: Commit
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add index.html
-          git diff --cached --quiet || git commit -m '潤飾：KEYNOTE-975 卡片摘要、錨點間距與頁尾更新日期'
+          git diff --cached --quiet || git commit -m '更正：KEYNOTE-975 受試者 703 位，恢復教授原文'
           git push
