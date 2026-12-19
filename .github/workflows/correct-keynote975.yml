@@ -1,0 +1,49 @@
+name: correct-keynote975
+on:
+  push:
+    paths:
+      - '.github/workflows/correct-keynote975.yml'
+      - 'keynote975-original.txt'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  correct:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Regenerate article from professor original verbatim
+        run: |
+          python3 - <<'PY'
+          import pathlib, html, re
+          txt = pathlib.Path('keynote975-original.txt').read_text(encoding='utf-8')
+          paras = [p.strip() for p in txt.split('\n\n') if p.strip()]
+          body = ''
+          for i, p in enumerate(paras):
+              e = html.escape(p).replace('\n', '<br>')
+              if i == 0:
+                  body += f'<p class="meta">{e}</p>'
+              elif i == 1:
+                  body += f'<h1>{e}</h1><img src="keynote975-card.jpg" alt="KEYNOTE-975 食道癌免疫治療圖卡">'
+              else:
+                  body += f'<p>{e}</p>'
+          page = '<!DOCTYPE html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + html.escape(paras[1]) + '｜吳思遠教授醫療新知</title><meta property="og:type" content="article"><meta property="og:title" content="' + html.escape(paras[1]) + '"><meta property="og:image" content="https://szuyuanwu.pages.dev/keynote975-card.jpg"><style>body{font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;line-height:1.9;color:#1f2937;margin:0;background:#f8fafc}main{max-width:860px;margin:0 auto;padding:32px 20px 64px;background:#fff}h1{line-height:1.5;color:#0f3b5f}.meta{color:#0f6c9c;font-weight:700}img{width:100%;max-width:720px;display:block;margin:24px auto;border-radius:12px}a{color:#0f6c9c}</style></head><body><main>' + body + '<p><a href="index.html">← 回吳思遠教授官網</a></p></main></body></html>'
+          pathlib.Path('keynote-975.html').write_text(page, encoding='utf-8')
+          idx = pathlib.Path('index.html')
+          s = idx.read_text(encoding='utf-8', errors='ignore')
+          opening = html.escape(paras[2])
+          conclusion = html.escape([p for p in paras if p.startswith('醫學真正的突破')][0])
+          block = '<section id="keynote-975-news" style="max-width:960px;margin:48px auto;padding:24px;font-family:sans-serif;line-height:1.8;color:#1f2937"><p style="color:#0f6c9c;font-weight:700">' + html.escape(paras[0]) + '</p><h2 style="color:#0f3b5f;line-height:1.4">' + html.escape(paras[1]) + '</h2><a href="keynote-975.html"><img src="keynote975-card.jpg" alt="KEYNOTE-975 食道癌免疫治療圖卡" style="width:100%;max-width:720px;display:block;margin:20px auto;border-radius:12px"></a><p>' + opening + '</p><p>' + conclusion + '</p><p><a href="keynote-975.html" style="color:#0f6c9c;font-weight:700">閱讀全文</a></p></section>'
+          s2 = re.sub(r'<section id="keynote-975-news".*?</section>', block, s, count=1, flags=re.S)
+          if s2 == s and 'keynote-975-news' not in s:
+              s2 = s.replace('</body>', block + '</body>', 1)
+          idx.write_text(s2, encoding='utf-8')
+          print('done', len(paras))
+          PY
+      - name: Commit
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add keynote-975.html index.html
+          git diff --cached --quiet || git commit -m '網站更正為教授原文全文 KEYNOTE-975'
+          git push
