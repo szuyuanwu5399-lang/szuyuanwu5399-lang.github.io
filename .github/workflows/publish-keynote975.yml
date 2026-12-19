@@ -11,35 +11,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Insert KEYNOTE-975 medical news into homepage
+      - name: Move KEYNOTE-975 into medical news section only
         run: |
           python3 - <<'PY'
-          import pathlib
+          import pathlib, re, sys
           p = pathlib.Path('index.html')
           s = p.read_text(encoding='utf-8', errors='ignore')
-          if 'keynote-975.html' in s:
-              print('already present')
-              raise SystemExit
-          block = '<section id="keynote-975-news" style="max-width:960px;margin:48px auto;padding:24px;font-family:sans-serif;line-height:1.8;color:#1f2937"><p style="color:#0f6c9c;font-weight:700">醫療新知｜2026-12-19</p><h2 style="color:#0f3b5f;line-height:1.4">食道癌加上免疫治療，為什麼又失敗了？KEYNOTE-975</h2><a href="keynote-975.html"><img src="keynote975-card.jpg" alt="KEYNOTE-975 食道癌免疫治療圖卡" style="width:100%;max-width:720px;display:block;margin:20px auto;border-radius:12px"></a><p>根治性化放療同步加上 pembrolizumab：無事件存活 16.8 vs 15.8 個月，整體存活 32.5 vs 35.3 個月，HR 0.99，未見存活益處。問題可能不在免疫本身，而在順序與時機。</p><p><a href="keynote-975.html" style="color:#0f6c9c;font-weight:700">閱讀全文</a></p></section>'
-          markers = ['醫療新知', '從 18 個月到 9.3 年', '胰臟癌也跨過']
-          positions = [s.find(m) for m in markers if s.find(m) >= 0]
-          inserted = False
-          if positions:
-              pos = min(positions)
-              starts = [s.rfind(tag, max(0, pos-3000), pos) for tag in ('<section', '<article', '<div')]
-              start = max(starts)
-              if start >= 0:
-                  s = s[:start] + block + s[start:]
-                  inserted = True
-          if not inserted:
-              s = s.replace('</body>', block + '</body>', 1) if '</body>' in s else s + block
+          m = re.search(r'<section id="keynote-975-news".*?</section>\s*', s, re.S)
+          assert m, 'KEYNOTE-975 block not found'
+          block = m.group(0).strip()
+          news = s.find('新研究很有希望')
+          assert news > 0, 'medical news heading not found'
+          if m.start() > news:
+              print('already in medical news section')
+              sys.exit()
+          s = s[:m.start()] + s[m.end():]
+          news = s.find('新研究很有希望')
+          details = s.find('<details', news)
+          assert details > news, 'first medical news item not found'
+          s = s[:details] + block + '\n' + s[details:]
+          s = s.replace('48 則醫療新知', '49 則醫療新知', 1)
+          header = s[s.find('<header'):s.find('</header>')]
+          assert 'keynote-975' not in header, 'block still in header/nav'
+          assert s.count('id="keynote-975-news"') == 1
+          assert s.find('id="keynote-975-news"') > s.find('新研究很有希望')
           p.write_text(s, encoding='utf-8')
-          print('inserted', inserted)
+          print('moved KEYNOTE-975 into medical news section')
           PY
       - name: Commit
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add index.html
-          git diff --cached --quiet || git commit -m '首頁醫療新知新增 KEYNOTE-975 食道癌文章'
+          git diff --cached --quiet || git commit -m '修復：KEYNOTE-975 移至醫療新知，恢復首頁導航'
           git push
