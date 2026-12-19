@@ -1,0 +1,36 @@
+name: replace-cards
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  replace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replace card images
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          p = pathlib.Path('index.html')
+          s = p.read_text(encoding='utf-8')
+          def repl(s, alt_start, fname):
+              pat = re.compile(r'(<img[^>]*?src=")data:image/[^\"]+("[^>]*?alt="' + alt_start + r'[^"]*")')
+              s2, n = pat.subn(r'\g<1>' + fname + r'\g<2>', s)
+              print(alt_start, n)
+              if n == 0:
+                  pat2 = re.compile(r'(<img[^>]*?alt="' + alt_start + r'[^"]*"[^>]*?src=")data:image/[^\"]+(")')
+                  s2, n = pat2.subn(r'\g<1>' + fname + r'\g<2>', s)
+                  print('alt-first', alt_start, n)
+              return s2
+          s = repl(s, '吳教授的下午茶圖卡', 'fb-pancreas-card-20261219.png')
+          s = repl(s, '吳教授的醫學思考圖卡', 'fb-lung-card-20261219.png')
+          p.write_text(s, encoding='utf-8')
+          PY
+      - name: Commit
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add index.html
+          git diff --cached --quiet || git commit -m 'Replace 2026-12-19 cards with corrected images'
+          git push
