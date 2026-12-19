@@ -11,68 +11,58 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Audit links and normalize KEYNOTE-975 in medical news
+      - name: Convert KEYNOTE-975 to standard medical news card
         run: |
           python3 - <<'PY'
-          import pathlib, re, collections
+          import pathlib, re, html
           p = pathlib.Path('index.html')
           s = p.read_text(encoding='utf-8', errors='ignore')
-          ids = re.findall(r'id="([^"]+)"', s)
-          dup = [k for k, v in collections.Counter(ids).items() if v > 1]
-          anchors = sorted(set(re.findall(r'href="#([^"]+)"', s)))
-          missing = [a for a in anchors if a not in ids]
-          print('AUDIT anchors:', anchors)
-          print('AUDIT missing anchor targets:', missing)
-          print('AUDIT duplicate ids:', dup)
-          print('AUDIT external links:', len(re.findall(r'href="https?://', s)))
-          for kw in ['I18N', 'translations', 'data-en', 'data-i18n', 'data-lang']:
-              print('AUDIT i18n marker', kw, s.count(kw))
-          news = s.find('新研究很有希望')
-          det = s.find('<details', news)
-          print('AUDIT first news details snippet:', repr(s[det:det+500]))
-          m = re.search(r'<section id="keynote-975-news".*?</section>\s*', s, re.S)
+          i = s.find('data-lang')
+          print('AUDIT data-lang snippet:', repr(s[max(0,i-200):i+300]))
+          for kw in ['setLang', 'function tr', 'const T', 'LANG']:
+              j = s.find(kw)
+              print('AUDIT lang fn', kw, j, repr(s[j:j+200]) if j >= 0 else '')
+          local = sorted(set(re.findall(r'href="([a-z0-9-]+\.html)', s)))
+          print('AUDIT local html links:', local)
+          print('AUDIT local missing:', [x for x in local if not pathlib.Path(x).exists()])
+          m = re.search(r'<(?:section|details) id="keynote-975-news".*?</(?:section|details)>\s*', s, re.S)
           assert m, 'KEYNOTE-975 block not found'
-          block = m.group(0).strip()
-          block = re.sub(r'<section id="keynote-975-news"[^>]*>', '<section id="keynote-975-news" style="max-width:100%;margin:0 0 18px;padding:28px 32px;background:#fff;border:1px solid #dbe7ee;border-radius:18px;box-sizing:border-box">', block, count=1)
-          block = block.replace('醫療新知｜2026-12-19', '2026-12-19　第三期隨機試驗／陰性結果', 1)
-          block = re.sub(r'<h2[^>]*>', '<h3 style="font-size:1.55rem;line-height:1.35;margin:8px 0 16px">', block, count=1)
-          block = block.replace('</h2>', '</h3>', 1)
-          if 'NCT04210115' not in block:
-              block = re.sub(r'(href="keynote-975\.html"[^>]*>閱讀全文</a>)', r'\1　<a href="https://clinicaltrials.gov/study/NCT04210115" target="_blank" rel="noopener">原始研究登錄：KEYNOTE-975，NCT04210115 ↗</a>', block, count=1)
+          old = m.group(0)
+          img = re.search(r'<img[^>]*src="([^"]+)"[^>]*>', old)
+          src = img.group(1) if img else 'keynote975-card.jpg'
+          altm = re.search(r'alt="([^"]*)"', img.group(0)) if img else None
+          alt = altm.group(1) if altm else 'KEYNOTE-975 食道癌免疫治療試驗圖卡'
+          texts = [html.unescape(re.sub(r'<[^>]+>', '', x)).strip() for x in re.findall(r'<p[^>]*>(.*?)</p>', old, re.S)]
+          verdict = next((t for t in texts if t.startswith('結論')), '結論：KEYNOTE-975 第三期試驗未達主要終點，標準放化療仍是根基。')
+          summary = next((t for t in texts if t.startswith('KEYNOTE-975 是')), '')
+          block = ('<details class="news-item" id="keynote-975-news" open>\n'
+            '<summary><span class="news-meta"><time datetime="2026-12-19">2026-12-19</time>'
+            '<span class="news-badge">第三期隨機試驗／陰性結果</span></span>'
+            '<h3>食道癌加上免疫治療，為什麼又失敗了？KEYNOTE-975 給我們的提醒</h3>'
+            '<span class="chev" aria-hidden="true"></span></summary>\n'
+            '<div class="news-body">'
+            f'<p class="news-verdict">{html.escape(verdict)}</p>\n'
+            f'<figure class="news-fig"><img src="{src}" alt="{html.escape(alt, quote=True)}" loading="lazy"></figure>\n'
+            f'<p>{html.escape(summary)}</p>\n'
+            '<p><a href="keynote-975.html">閱讀全文</a>　'
+            '<a href="https://clinicaltrials.gov/study/NCT04210115" target="_blank" rel="noopener">原始研究登錄：KEYNOTE-975，NCT04210115 ↗</a></p>'
+            '</div>\n</details>')
           s = s[:m.start()] + s[m.end():]
           news = s.find('新研究很有希望')
           det = s.find('<details', news)
           assert det > news
           s = s[:det] + block + '\n' + s[det:]
-          s = s.replace('48 則醫療新知', '49 則醫療新知', 1)
-          for a, b in [('2026-12-13', '2026-12-19'), ('13 December 2026', '19 December 2026'), ('2026年12月13日', '2026年12月19日')]:
-              print('date replace', a, s.count(a))
-              s = s.replace(a, b)
           header = s[s.find('<header'):s.find('</header>')]
           assert 'keynote-975' not in header
           assert s.count('id="keynote-975-news"') == 1
           assert s.find('id="keynote-975-news"') > s.find('新研究很有希望')
           p.write_text(s, encoding='utf-8')
-          kp = pathlib.Path('keynote-975.html')
-          k = kp.read_text(encoding='utf-8', errors='ignore')
-          k = k.replace('href="index.html"', 'href="index.html#news"')
-          k = k.replace('回吳思遠教授官網', '回醫療新知（吳思遠教授官網）')
-          if k.count('回醫療新知') < 2:
-              k = re.sub(r'(<main[^>]*>)', r'\1<p><a href="index.html#news">← 回醫療新知</a></p>', k, count=1)
-          kp.write_text(k, encoding='utf-8')
-          sm = pathlib.Path('sitemap.xml')
-          if sm.exists():
-              x = sm.read_text(encoding='utf-8', errors='ignore')
-              print('AUDIT sitemap has keynote:', 'keynote-975' in x)
-              if 'keynote-975' not in x and '</urlset>' in x:
-                  x = x.replace('</urlset>', '<url><loc>https://szuyuanwu5399-lang.github.io/keynote-975.html</loc><lastmod>2026-12-19</lastmod></url>\n</urlset>')
-                  sm.write_text(x, encoding='utf-8')
-          print('normalized KEYNOTE-975 card, article back link, dates')
+          print('converted KEYNOTE-975 to details.news-item card')
           PY
       - name: Commit
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add index.html keynote-975.html sitemap.xml
-          git diff --cached --quiet || git commit -m '全面修復：KEYNOTE-975 醫療新知卡片排版、返回連結與更新日期'
+          git add index.html
+          git diff --cached --quiet || git commit -m '修復：KEYNOTE-975 改為醫療新知標準卡片格式'
           git push
