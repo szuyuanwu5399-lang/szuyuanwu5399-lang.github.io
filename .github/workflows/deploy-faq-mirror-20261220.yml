@@ -1,0 +1,68 @@
+name: Deploy FAQ mirror 20261220
+on:
+  push:
+    paths:
+      - ".github/workflows/deploy-faq-mirror-20261220.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and deploy selected paths
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil, zipfile, sys
+          zip_name = "website-deploy-20261220-faq-pages-mirror.zip"
+          extract = pathlib.Path("/tmp/extract")
+          if extract.exists():
+              shutil.rmtree(extract)
+          extract.mkdir(parents=True)
+          with zipfile.ZipFile(zip_name) as z:
+              names = z.namelist()
+              print("ZIP ENTRIES", len(names))
+              for n in sorted(names):
+                  print("ZIP", n)
+              z.extractall(extract)
+          candidates = []
+          for p in extract.rglob("sitemap.xml"):
+              if "__MACOSX" in p.parts:
+                  continue
+              root = p.parent
+              if (root / "faq").is_dir():
+                  candidates.append(root)
+          if not candidates and (extract / "faq").is_dir():
+              candidates.append(extract)
+          if not candidates:
+              print("ERROR no root containing faq/ and sitemap.xml")
+              sys.exit(1)
+          candidates.sort(key=lambda p: len(p.parts))
+          root = candidates[0]
+          print("DEPLOY ROOT", root)
+          required_dirs = ["faq", "news"]
+          required_files = ["sitemap.xml", "robots.txt", "keynote-975.html"]
+          missing = [d for d in required_dirs if not (root / d).is_dir()] + [f for f in required_files if not (root / f).is_file()]
+          if missing:
+              print("ERROR missing", missing)
+              sys.exit(1)
+          for d in required_dirs:
+              shutil.copytree(root / d, pathlib.Path(d), dirs_exist_ok=True)
+              count = sum(1 for p in pathlib.Path(d).rglob("*") if p.is_file())
+              print("DEPLOYED DIR", d, count, "files")
+          for f in required_files:
+              shutil.copy2(root / f, pathlib.Path(f))
+              print("DEPLOYED FILE", f, pathlib.Path(f).stat().st_size)
+          pathlib.Path(zip_name).unlink()
+          print("REMOVED", zip_name)
+          PY
+      - name: Commit deployed mirror
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A faq news sitemap.xml robots.txt keynote-975.html website-deploy-20261220-faq-pages-mirror.zip
+          git status --short
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Deploy FAQ/news mirror 20261220 (faq, news, sitemap, robots, keynote-975)"
+          git push
