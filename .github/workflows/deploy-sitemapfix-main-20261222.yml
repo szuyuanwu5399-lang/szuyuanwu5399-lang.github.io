@@ -1,0 +1,46 @@
+name: Deploy sitemapfix main 20261222
+on:
+  push:
+    paths:
+      - ".github/workflows/deploy-sitemapfix-main-20261222.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and deploy sitemapfix main
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil, zipfile, sys, re
+          zip_name="website-deploy-20261222-sitemapfix-main.zip"
+          ex=pathlib.Path("/tmp/extract"); shutil.rmtree(ex,ignore_errors=True); ex.mkdir(parents=True)
+          with zipfile.ZipFile(zip_name) as z:
+              print("ZIP ENTRIES",len(z.namelist())); z.extractall(ex)
+          roots=[p.parent for p in ex.rglob("index.html") if "__MACOSX" not in p.parts]
+          if not roots: sys.exit("no index.html")
+          root=sorted(roots,key=lambda p:len(p.parts))[0]; print("ROOT",root)
+          total=0
+          for sm in sorted(root.rglob("sitemap*.xml")):
+              txt=sm.read_text(encoding="utf-8",errors="ignore")
+              n=len(re.findall(r"<loc>",txt)); print("SITEMAP",sm.relative_to(root),n); total+=n
+          print("SITEMAP_TOTAL_LOC",total)
+          if total!=150: sys.exit(f"sitemap count {total} != 150")
+          skip={".github","__MACOSX",".DS_Store","README.md",zip_name}
+          for item in root.iterdir():
+              if item.name in skip: continue
+              if item.is_dir(): shutil.copytree(item,item.name,dirs_exist_ok=True,ignore=shutil.ignore_patterns("__MACOSX",".DS_Store"))
+              else: shutil.copy2(item,item.name)
+              print("DEPLOYED",item.name)
+          pathlib.Path(zip_name).unlink()
+          PY
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A; git status --short
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Deploy sitemapfix main 20261222 for Cloudflare Pages"
+          git push
