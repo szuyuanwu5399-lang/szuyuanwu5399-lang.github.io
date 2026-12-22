@@ -1,0 +1,58 @@
+name: Deploy honors main 20261222
+on:
+  push:
+    paths:
+      - ".github/workflows/deploy-honors-main-20261222.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and deploy main package
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil, zipfile, sys, re
+          zip_name = "website-deploy-20261222-honors-main.zip"
+          extract = pathlib.Path("/tmp/extract")
+          if extract.exists(): shutil.rmtree(extract)
+          extract.mkdir(parents=True)
+          with zipfile.ZipFile(zip_name) as z:
+              names = z.namelist()
+              print("ZIP ENTRIES", len(names))
+              for n in sorted(names): print("ZIP", n)
+              z.extractall(extract)
+          roots = [p.parent for p in extract.rglob("index.html") if "__MACOSX" not in p.parts]
+          if not roots:
+              print("ERROR no index.html"); sys.exit(1)
+          roots.sort(key=lambda p: len(p.parts))
+          root = roots[0]
+          print("DEPLOY ROOT", root)
+          html = (root / "index.html").read_text(encoding="utf-8", errors="ignore")
+          print("HAS_6340", bool(re.search(r"6,?340", html)))
+          print("HAS_INVITED_TALK", "受邀演講" in html, "國際" in html)
+          if not re.search(r"6,?340", html) or "受邀演講" not in html:
+              print("ERROR honors verification failed in index.html"); sys.exit(1)
+          skip = {".github", "__MACOSX", ".DS_Store", "README.md", zip_name}
+          for item in root.iterdir():
+              if item.name in skip: continue
+              dest = pathlib.Path(item.name)
+              if item.is_dir():
+                  shutil.copytree(item, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__MACOSX", ".DS_Store"))
+              else:
+                  shutil.copy2(item, dest)
+              print("DEPLOYED", item.name)
+          pathlib.Path(zip_name).unlink()
+          print("REMOVED", zip_name)
+          PY
+      - name: Commit deployed main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Deploy honors main 20261222 for Cloudflare Pages"
+          git push
