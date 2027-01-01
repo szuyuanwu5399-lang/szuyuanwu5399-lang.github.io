@@ -1,0 +1,141 @@
+name: Deploy reframe single-file fallback
+# 單檔備援：只上傳本檔即套用 2026-12-31 改版（23 FAQ 標題、分類、q11 內文、
+# faq/index 標題、首頁標題、canonical .html、robots、sitemap）並部署雙站。
+# 冪等：重跑不會重複改；找不到舊字串只警告，關鍵標題缺失才失敗。
+on:
+  push:
+    paths: ['.github/workflows/deploy-reframe-singlefile.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply reframe patch (faq, index, robots, sitemap)
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          ROOT = pathlib.Path(".")
+          FAQ_ONLY = [
+              # q11 內文（先於標題，避免部分重疊）
+              ("什麼是模擬定位？", "什麼是治療前定位掃描？"),
+              ("模擬定位（CT）", "治療前定位掃描（CT，模擬定位）"),
+              ("<b>模擬定位：</b>製作固定模具", "<b>治療前定位掃描（模擬定位）：</b>製作固定模具"),
+              ("模擬定位： 製作固定模具", "治療前定位掃描（模擬定位）： 製作固定模具"),
+              ("模擬定位當天： 躺在治療床", "治療前定位掃描當天： 躺在治療床"),
+              ("<b>模擬定位當天：</b>", "<b>治療前定位掃描當天：</b>"),
+              # faq/index 標題與描述
+              ("放射腫瘤常見問題 FAQ｜吳思遠教授官網", "放射腫瘤科常見問題 FAQ｜吳思遠教授"),
+              ("吳思遠教授放射腫瘤常見問題98題", "羅東博愛醫院放射腫瘤科吳思遠教授常見問題98題"),
+              ("<h1>放射腫瘤常見問題（98題）</h1>", "<h1>放射腫瘤科常見問題（98題）</h1>"),
+          ]
+          REPLACEMENTS = [
+              # 23 個 FAQ 標題
+              ("放療副作用有哪些？什麼時候出現、會好嗎？", "放療（放射治療）治療反應有哪些？什麼時候出現、會好嗎？"),
+              ("第一次放療「模擬定位」是什麼？要準備什麼？", "第一次放療「治療前定位掃描」是什麼？要準備什麼？"),
+              ("每次放療流程多久？會痛嗎？身上會不會有輻射殘留？", "每次放療流程多久？會痛嗎？治療後身上不會留放射線（外照射）"),
+              ("放療會不會照錯位置？醫院怎麼把關品質與安全？", "放療定位與品質把關怎麼做？醫院怎麼確認位置正確？"),
+              ("子宮頸癌近接治療流程是什麼？治療前後怎麼照護？", "子宮頸癌把治療源暫時放在腫瘤附近（近接治療），流程與照護是什麼？"),
+              ("IMRT 強度調控是什麼？跟傳統照射差在哪？", "強度調控放射治療（IMRT）是什麼？跟傳統照射差在哪？"),
+              ("IGRT 影像導引是什麼？每天照之前為什麼先拍影像？", "影像導引放射治療（IGRT）是什麼？每天照之前為什麼先拍影像？"),
+              ("VMAT／RapidArc 弧形調控是什麼？", "弧形調控放射治療（VMAT／RapidArc）是什麼？"),
+              ("DIBH 深吸氣閉氣是什麼？為什麼能保護心臟？", "深吸氣閉氣（DIBH）是什麼？為什麼能保護心臟？"),
+              ("SIB 同步整合推量是什麼？同一次治療不同區域強度不同？", "同步整合推量（SIB）是什麼？同一次治療不同區域強度不同？"),
+              ("SBRT／SRS 立體定位放射治療是什麼？", "立體定位放射治療（SBRT／SRS）是什麼？"),
+              ("PSMA PET 是什麼？陰性代表沒有攝護腺癌嗎？", "攝護腺癌影像檢查（PSMA PET）是什麼？陰性代表沒有攝護腺癌嗎？"),
+              ("IMPT 質子筆形射束是什麼？布拉格峰是什麼意思？", "質子筆形射束（IMPT）是什麼？劑量集中在腫瘤深度的原理是什麼？"),
+              ("TomoTherapy 螺旋刀是什麼？", "螺旋式放射治療（TomoTherapy）是什麼？原理與適用界線"),
+              ("近接治療（brachytherapy）是什麼？為什麼要把射源放進去照？", "把治療源暫時放在腫瘤附近（近接治療）是什麼？為什麼這樣做？"),
+              ("4DCT 與呼吸調控是什麼？腫瘤會跟著呼吸動怎麼辦？", "四維電腦斷層與呼吸調控（4DCT）是什麼？腫瘤會跟著呼吸動怎麼辦？"),
+              ("適應性放療（ART）與 MR-Linac 是什麼？治療中計畫會改嗎？", "適應性放療與磁振導引治療（ART／MR-Linac）是什麼？治療中計畫會改嗎？"),
+              ("Lu-177 PSMA 是什麼？攝護腺癌的標靶放射藥物怎麼運作？", "攝護腺癌放射藥物治療（Lu-177 PSMA）怎麼運作？適用界線是什麼？"),
+              ("BNCT 硼中子捕獲治療的特色、適應症與極限是什麼？", "硼中子捕獲治療（BNCT）的特色、適應症與極限是什麼？"),
+              ("HA-WBRT 海馬迴避全腦放射治療是什麼？為什麼能保護記憶？", "全腦治療與記憶保護（海馬迴避，HA-WBRT）是什麼？為什麼能保護記憶？"),
+              ("放療後身上會有輻射嗎？家人可以靠近、抱小孩嗎？", "治療後身上不會留放射線（外照射），家人可以靠近、抱小孩嗎？"),
+              ("肝癌放療副作用有哪些？放射性肝病（RILD）是什麼？", "肝癌放療治療反應有哪些？肝臟治療反應與警訊（RILD）是什麼？"),
+              ("乳癌只有幾處轉移，把轉移灶都照掉會活更久嗎？", "乳癌只有幾處轉移，處理少數轉移灶能否延長存活？證據有限嗎？"),
+              # 分類名
+              ("副作用與照護", "治療反應與照護"),
+              # 首頁標題（長字串先）
+              ("吳思遠教授官網｜放射腫瘤 FAQ — 羅東博愛醫院", "吳思遠教授｜羅東博愛醫院放射腫瘤科 FAQ 與病人衛教"),
+              ("吳思遠教授官網｜放射腫瘤 FAQ", "吳思遠教授｜羅東博愛醫院放射腫瘤科 FAQ 與病人衛教"),
+          ]
+          CRITICAL = ["治療反應與照護", "吳思遠教授｜羅東博愛醫院放射腫瘤科 FAQ 與病人衛教"]
+          counts = {}
+          def patch_text(s, is_faq):
+              reps = (FAQ_ONLY + REPLACEMENTS) if is_faq else REPLACEMENTS
+              for old, new in reps:
+                  n = s.count(old)
+                  if n:
+                      counts[old] = counts.get(old, 0) + n
+                      s = s.replace(old, new)
+              # canonical 補 .html（冪等：已含 .html 不再改）
+              s, n = re.subn(r'(rel="canonical" href="https://szuyuanwu\.pages\.dev/faq/q\d+)">', r'\1.html">', s)
+              if n: counts["<canonical .html>"] = counts.get("<canonical .html>", 0) + n
+              return s
+
+          targets = [ROOT/"index.html", ROOT/"faq"/"index.html"] + sorted((ROOT/"faq").glob("q*.html"))
+          changed = []
+          for p in targets:
+              if not p.exists():
+                  print(f"WARNING missing file: {p}"); continue
+              s = p.read_text(encoding="utf-8")
+              t = patch_text(s, p.parent.name == "faq")
+              if t != s:
+                  p.write_text(t, encoding="utf-8"); changed.append(str(p.relative_to(ROOT)))
+          # robots.txt：鏡像站指自身 sitemap
+          robots = ROOT/"robots.txt"
+          robots.write_text("User-agent: *\nAllow: /\n\nSitemap: https://szuyuanwu5399-lang.github.io/sitemap.xml\n", encoding="utf-8")
+          # sitemap.xml：鏡像站網域 + .html（冪等）
+          sm = ROOT/"sitemap.xml"
+          if sm.exists():
+              s = sm.read_text(encoding="utf-8")
+              t = s.replace("https://szuyuanwu.pages.dev/", "https://szuyuanwu5399-lang.github.io/")
+              t = re.sub(r"(/faq/q\d+)</loc>", r"\1.html</loc>", t)
+              t = re.sub(r"(/news/n\d+)</loc>", r"\1.html</loc>", t)
+              t = t.replace("/keynote-975</loc>", "/keynote-975.html</loc>")
+              if t != s: sm.write_text(t, encoding="utf-8"); changed.append("sitemap.xml")
+          for old, new in FAQ_ONLY + REPLACEMENTS:
+              if counts.get(old, 0) == 0 and new not in "".join((ROOT/f).read_text(encoding="utf-8", errors="ignore") for f in ["faq/index.html"] if (ROOT/f).exists()):
+                  print(f"WARNING old string not found (may already be applied): {old}")
+          print("changed files:", len(changed))
+          for old, n in counts.items(): print(f"  {n}x {old}")
+          # 關鍵檢查
+          idx = (ROOT/"index.html").read_text(encoding="utf-8") if (ROOT/"index.html").exists() else ""
+          for c in CRITICAL:
+              if c not in idx:
+                  print(f"CRITICAL missing in index.html: {c}"); sys.exit(1)
+          print("patch done")
+          PY
+      - name: Commit mirror changes for GitHub Pages
+        run: |
+          git config user.name 'szuyuanwu5399-lang'
+          git config user.email 'szuyuanwu5399-lang@users.noreply.github.com'
+          git add faq index.html robots.txt sitemap.xml
+          git diff --cached --quiet || git commit -m 'Reframe titles/category/robots/sitemap 20261231 single-file [skip ci]'
+          git push
+      - name: Prepare main site staging
+        run: |
+          rm -rf /tmp/main-deploy && mkdir -p /tmp/main-deploy
+          rsync -a --exclude '.git' --exclude '.github' --exclude '*.zip' ./ /tmp/main-deploy/
+          printf 'User-agent: *\nAllow: /\n\nSitemap: https://szuyuanwu.pages.dev/sitemap.xml\n' > /tmp/main-deploy/robots.txt
+          sed -i 's#szuyuanwu5399-lang.github.io#szuyuanwu.pages.dev#g' /tmp/main-deploy/sitemap.xml
+          grep -q 'szuyuanwu.pages.dev/sitemap.xml' /tmp/main-deploy/robots.txt
+          grep -q 'https://szuyuanwu.pages.dev/faq/q6.html' /tmp/main-deploy/sitemap.xml
+      - name: Check Cloudflare secrets present
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Missing repo secrets CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID (Settings > Secrets and variables > Actions). Mirror commit already pushed; add secrets then re-run this workflow (idempotent)."
+            exit 1
+          fi
+          echo "Cloudflare secrets present (values not printed)."
+      - name: Deploy main to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 pages deploy /tmp/main-deploy --project-name=szuyuanwu --branch=main --commit-dirty=true
