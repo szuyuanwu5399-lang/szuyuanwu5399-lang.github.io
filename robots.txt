@@ -1,5 +1,5 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://szuyuanwu.pages.dev/sitemap.xm
+Sitemap: https://szuyuanwu.pages.dev/sitemap.xml
 
