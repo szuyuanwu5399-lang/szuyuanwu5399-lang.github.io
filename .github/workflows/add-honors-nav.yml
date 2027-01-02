@@ -1,0 +1,38 @@
+name: Add honors nav link
+# 單檔 patch：首頁導覽「榮譽實績」後新增「獎狀與榮譽」-> honors.html（相對連結，雙站各自連自家）
+# 冪等：已存在不重複新增。commit 後鏡像站自動更新；主站依免 token 路線 Cloudflare Retry。
+on:
+  push:
+    paths: ['.github/workflows/add-honors-nav.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Insert honors nav link into index.html
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          p = pathlib.Path("index.html")
+          s = p.read_text(encoding="utf-8")
+          link = '<a class="link" href="honors.html">獎狀與榮譽</a>'
+          if link in s:
+              print("already present, no change"); sys.exit(0)
+          anchor = '<a class="link" href="#honors">榮譽實績</a>'
+          if anchor not in s:
+              print("CRITICAL nav anchor not found"); sys.exit(1)
+          s = s.replace(anchor, anchor + "\n    " + link, 1)
+          assert s.count(link) == 1
+          p.write_text(s, encoding="utf-8")
+          print("inserted honors nav link")
+          PY
+      - name: Commit mirror change for GitHub Pages
+        run: |
+          git config user.name 'szuyuanwu5399-lang'
+          git config user.email 'szuyuanwu5399-lang@users.noreply.github.com'
+          git add index.html
+          git diff --cached --quiet || git commit -m 'Add honors nav link to homepage [skip ci]'
+          git push
