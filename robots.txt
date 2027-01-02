@@ -1,6 +1,6 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://szuyuanwu.pages.dev/sitemap.xml
+Sitemap: https://szuyuanwu5399-lang.github.io/sitemap.xml
 
 
