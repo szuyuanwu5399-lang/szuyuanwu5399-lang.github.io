@@ -1,0 +1,44 @@
+name: Update RT breaks title to head and neck v3 20270102
+on:
+  push:
+    paths: ['.github/workflows/deploy-rt-breaks-title-headneck-v3-20270102.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch homepage entry title and card alt
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          p=pathlib.Path("index.html"); s=p.read_text(encoding="utf-8")
+          reps=[
+           ('"癌症放射治療，真的可以隨便請假嗎？":["Can you simply take leave during cancer radiotherapy?", "がんの放射線治療は、気軽に休んでもよいのでしょうか？"]',
+            '"頭頸癌放射治療，真的可以隨便請假嗎？":["Can you simply take leave during head and neck cancer radiotherapy?", "頭頸部がんの放射線治療は、気軽に休んでもよいのでしょうか？"]'),
+           ('"閱讀全文：癌症放射治療，真的可以隨便請假嗎？ ↗":["Read the full article: Can you simply take leave during cancer radiotherapy? ↗", "全文を読む：がんの放射線治療は、気軽に休んでもよいのでしょうか？ ↗"]',
+            '"閱讀全文：頭頸癌放射治療，真的可以隨便請假嗎？ ↗":["Read the full article: Can you simply take leave during head and neck cancer radiotherapy? ↗", "全文を読む：頭頸部がんの放射線治療は、気軽に休んでもよいのでしょうか？ ↗"]'),
+           ("<h3>癌症放射治療，真的可以隨便請假嗎？</h3>","<h3>頭頸癌放射治療，真的可以隨便請假嗎？</h3>"),
+           ("閱讀全文：癌症放射治療，真的可以隨便請假嗎？ ↗","閱讀全文：頭頸癌放射治療，真的可以隨便請假嗎？ ↗"),
+           ('alt="溫暖插圖：醫師坐下來傾聽一位年長病人，窗外是花東山海與鐵路。圖卡文字：我理解您的辛苦，也想守住您的治療。癌症放射治療，時間也是療效的一部分。若工作、交通或副作用讓您難以就醫，請先和我們討論，一起想辦法。" width="1122" height="1402"',
+            'alt="吳教授穿醫師服坐下傾聽病人。圖卡文字：頭頸癌放射治療，真的可以隨便請假嗎？我理解您的辛苦，也想守住您的治療。頭頸癌研究顯示每多中斷7天，局部區域失敗風險HR 1.45、死亡風險HR 1.41。遇到交通、工作、副作用或情緒壓力困難，先找醫療團隊，一起想辦法。" width="1456" height="1664"'),
+          ]
+          for old,new in reps:
+              if old in s:
+                  s=s.replace(old,new); print("patched:",old[:40])
+              elif new in s:
+                  print("already:",new[:40])
+              else:
+                  print("NOT FOUND:",old[:80]); sys.exit(1)
+          assert "<h3>頭頸癌放射治療，真的可以隨便請假嗎？</h3>" in s
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Commit homepage title update
+        run: |
+          git config user.name 'szuyuanwu5399-lang'
+          git config user.email 'szuyuanwu5399-lang@users.noreply.github.com'
+          git add index.html
+          git diff --cached --quiet || git commit -m 'Update RT breaks title to head and neck cancer v3 20270102 [skip ci]'
+          git push
